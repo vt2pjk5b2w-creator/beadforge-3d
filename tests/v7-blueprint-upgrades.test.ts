@@ -83,13 +83,13 @@ describe('v7 blueprint upgrades', () => {
   it('keeps mesh face refinement on the existing 2.6 mm palette and crops the front-face region', () => {
     const unified = voxelizeMeshToUnified(benchmarkColoredCube(), 28, MARD_221_PALETTE)
     const front = projectMeshFrontGrid(unified)
-    const face = buildMeshFaceRefinePlate(front.grid, 'FRONT')
+    const face = buildMeshFaceRefinePlate(front.grid, '')
     expect(face).not.toBeNull()
     expect(face!.pitchMm).toBe(2.6)
     expect(face!.parentPitchMm).toBe(2.6)
     expect(face!.width).toBe(face!.region.width)
     expect(Object.keys(face!.colorCounts).every((code) => face!.allowedCodes.includes(code))).toBe(true)
-    const overlay = collectMeshFaceOverlay(face!, { id: 'FRONT', width: front.width, height: front.height })
+    const overlay = collectMeshFaceOverlay(face!, { id: 'front-projection', width: front.width, height: front.height })
     if (face!.region.width < front.width || face!.region.height < front.height) {
       expect(overlay?.leftColumn).toBe(face!.region.x + 1)
       expect(overlay?.topRow).toBe(face!.region.y + 1)

@@ -61,7 +61,7 @@ export function partsToGuidePieces(parts: Part[], face?: FaceRefinePlate | null)
     method: methodOf(part),
     dependsOn: supportingIds(part, usable),
   }))
-  if (face) {
+  if (face?.parentPartId && usable.some((part) => part.id === face.parentPartId)) {
     pieces.push({
       id: face.id,
       name: '正面迷你豆脸部细化',

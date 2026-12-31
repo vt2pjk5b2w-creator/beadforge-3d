@@ -1,10 +1,20 @@
 import { nearestColor, preparePalette, type PreparedColor } from '../color/quantize.ts'
 import { countBeads, emptyGrid } from './grid.ts'
-import type { Palette, Raster } from '../types/project.ts'
+import type { IronablePart } from '../mesh3d/panelSplit.ts'
+import type { Palette, Part, Raster } from '../types/project.ts'
 
 export const MIDI_FACE_PITCH_MM = 5
 export const MINI_FACE_PITCH_MM = 2.6
 export const FACE_SUBGRID = 2
+
+export const MINI_MIDI_DRY_FIT_ZH =
+  '预装提醒：2 颗 2.6mm 迷你豆合计 5.2mm，比 1 颗 5.0mm 标准豆大约 4%。按 19 豆脸宽累计偏差约 3.8mm，请先干排试装再熨烫粘合。'
+export const PHOTO_HEIGHT_FACE_ALIGN_ZH =
+  '水平切片是俯视薄片，无法容纳正面脸区。迷你豆脸部图纸仍可单独制作；请改用前后分层后再生成叠层对位和装配依赖。'
+export const PHOTO_FACE_PARENT_MISSING_ZH =
+  '当前零件中没有可容纳正面脸区的正面主板。迷你豆脸部图纸仍可单独制作，但不会生成叠层对位或装配依赖。'
+export const MESH_NO_FRONT_SLAB_ZH =
+  '当前切片没有可容纳正面脸区的正面主板。迷你豆脸部图纸仍可单独制作；请将切片主轴改为 Z 从前到后，再生成对位和装配依赖。'
 
 export interface FaceRegion {
   x: number
@@ -260,4 +270,89 @@ export function buildMeshFaceRefinePlate(
     parentPitchMm: MINI_FACE_PITCH_MM,
     allowedCodes: Object.keys(counts.colorCounts).sort(),
   }
+}
+
+export function regionFitsBox(
+  region: FaceRegion,
+  box: { originX: number; originY: number; width: number; height: number },
+): boolean {
+  return (
+    region.x >= box.originX &&
+    region.y >= box.originY &&
+    region.x + region.width <= box.originX + box.width &&
+    region.y + region.height <= box.originY + box.height
+  )
+}
+
+function photoPartBox(part: Part): { originX: number; originY: number; width: number; height: number } {
+  return {
+    originX: part.originX ?? part.pose?.x ?? 0,
+    originY: part.originY ?? part.pose?.y ?? 0,
+    width: part.width,
+    height: part.height,
+  }
+}
+
+export function selectPhotoFaceParent(parts: Part[], region: FaceRegion): Part | null {
+  const usable = parts.filter((part) => !part.calibration)
+  const fits = (part: Part) => part.orientation === 'front' && regionFitsBox(region, photoPartBox(part))
+  const frontPlate = usable.find((part) => part.type === 'front-plate' && fits(part))
+  if (frontPlate) return frontPlate
+  return (
+    usable
+      .filter((part) => part.type === 'layer-plate' && fits(part))
+      .sort((a, b) => (b.pose?.z ?? b.layerIndex ?? 0) - (a.pose?.z ?? a.layerIndex ?? 0) || b.id.localeCompare(a.id))[0] ?? null
+  )
+}
+
+export interface MeshFaceUnderlay {
+  id: string
+  width: number
+  height: number
+  originX: number
+  originY: number
+  grid: Array<Array<string | null>>
+}
+
+export function meshZUnderlay(part: IronablePart, modelHeight: number): MeshFaceUnderlay {
+  return {
+    id: part.id,
+    width: part.width,
+    height: part.height,
+    originX: part.originU,
+    originY: modelHeight - (part.originV + part.height),
+    grid: part.grid.slice().reverse(),
+  }
+}
+
+function meshPartFrontZ(part: IronablePart): number {
+  if (!part.cells.length) return part.layerIndex
+  return Math.max(...part.cells.map((cell) => cell.z))
+}
+
+export function selectMeshFaceParent(
+  parts: IronablePart[],
+  region: FaceRegion,
+  modelHeight: number,
+): { part: IronablePart; underlay: MeshFaceUnderlay } | null {
+  const zParts = parts.filter((part) => part.axis === 'z')
+  if (!zParts.length) return null
+  const frontZ = Math.max(...zParts.map(meshPartFrontZ))
+  const candidates = zParts
+    .filter((part) => meshPartFrontZ(part) === frontZ)
+    .map((part) => ({ part, underlay: meshZUnderlay(part, modelHeight) }))
+    .filter(({ underlay }) => regionFitsBox(region, underlay))
+    .sort(
+      (a, b) =>
+        b.underlay.width * b.underlay.height - a.underlay.width * a.underlay.height || a.part.id.localeCompare(b.part.id),
+    )
+  return candidates[0] ?? null
+}
+
+export function faceRefineSheetNotes(face: FaceRefinePlate, lang: 'zh' | 'en' = 'zh'): string[] {
+  const notes = [MINI_MIDI_DRY_FIT_ZH]
+  if (!face.parentPartId) {
+    notes.push(lang === 'zh' ? PHOTO_FACE_PARENT_MISSING_ZH : 'No front plate can hold the face region, so overlay alignment is omitted.')
+  }
+  return notes
 }

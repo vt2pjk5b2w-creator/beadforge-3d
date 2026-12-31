@@ -1,4 +1,4 @@
-import type { FaceRefinePlate } from '../manufacturing/faceRefine.ts'
+import { faceRefineSheetNotes, type FaceRefinePlate } from '../manufacturing/faceRefine.ts'
 import { drawBoldBeadGrid, drawLegendTable, legendEntries, legendTableHeight } from './mardBlueprint.ts'
 import type { Palette, Part } from '../types/project.ts'
 
@@ -84,16 +84,36 @@ export function renderPartBlueprint(part: Part, palette: Palette, options: Bluep
   return canvas
 }
 
+function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const lines: string[] = []
+  let current = ''
+  for (const char of text) {
+    const next = current + char
+    if (current && ctx.measureText(next).width > maxWidth) {
+      lines.push(current)
+      current = char
+    } else {
+      current = next
+    }
+  }
+  if (current) lines.push(current)
+  return lines
+}
+
 export function renderFaceRefineBlueprint(face: FaceRefinePlate, palette: Palette, lang: 'zh' | 'en' = 'zh'): HTMLCanvasElement {
   const cell = Math.max(10, Math.min(16, Math.floor(640 / Math.max(face.width, face.height, 1))))
   const padL = 36
   const padT = 78
   const legend = legendEntries(face.colorCounts, palette)
+  const notes = faceRefineSheetNotes(face, lang)
   const gridW = face.width * cell
   const gridH = face.height * cell
   const canvas = document.createElement('canvas')
-  canvas.width = Math.max(480, padL + gridW + 20)
-  canvas.height = padT + gridH + 28 + legendTableHeight(legend.length)
+  canvas.width = Math.max(720, padL + gridW + 20)
+  const measure = canvas.getContext('2d')!
+  measure.font = '12px "IBM Plex Sans", "Noto Sans SC", sans-serif'
+  const noteLines = notes.flatMap((note) => wrapCanvasText(measure, note, canvas.width - 24))
+  canvas.height = padT + gridH + 28 + noteLines.length * 18 + legendTableHeight(legend.length)
   const ctx = canvas.getContext('2d')!
   ctx.fillStyle = '#f7f1e6'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
@@ -120,7 +140,14 @@ export function renderFaceRefineBlueprint(face: FaceRefinePlate, palette: Palett
     44,
   )
   drawBoldBeadGrid(ctx, face.grid, palette, padL, padT, cell, { labels: cell >= 11 })
-  drawLegendTable(ctx, legend, 12, padT + gridH + 24, canvas.width - 24, lang)
+  ctx.fillStyle = '#1d1916'
+  ctx.font = '12px "IBM Plex Sans", "Noto Sans SC", sans-serif'
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+  noteLines.forEach((note, index) => {
+    ctx.fillText(note, 12, padT + gridH + 22 + index * 18)
+  })
+  drawLegendTable(ctx, legend, 12, padT + gridH + 24 + noteLines.length * 18, canvas.width - 24, lang)
   return canvas
 }
 

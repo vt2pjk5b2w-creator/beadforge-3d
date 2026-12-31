@@ -43,6 +43,8 @@ Open the local Vite URL, stay in **真 3D 模型主模式** for mesh import, or 
 
 - Default blueprint palette in the studio is MARD 221. Those HEX values are community screen references, not official MARD RGB.
 - Face refinement is optional and off by default. Photo mode resamples the confirmed front image at 2× inside the detected face region. Mesh mode projects the +Z front surface and crops the face region at the existing 2.6 mm pitch, using only colors already present.
+- Face overlay and assembly glue steps attach only to a real front-facing parent. Horizontal photo slices and mesh Y/X slices keep the standalone FACE sheet and show a Chinese note instead of a mismatched alignment chart.
+- When 2.6 mm mini-bead face refinement is enabled, the UI, FACE blueprint, and PDF export include a dry-fit reminder: two 2.6 mm beads measure 5.2 mm versus one 5.0 mm bead (+4%, about 3.8 mm drift across a 19-bead face width).
 - Overlay charts use 1-based left-column and top-row offsets. The star marks the starting bead of the smaller piece.
 - Compact 28-bead primary-axis builds are intended to stay near a short PDF packet. Optional solid sub-part modes can emit many more plates.
 

@@ -94,9 +94,13 @@ export function collectOverlayAlignments(parts: Part[], face?: FaceRefinePlate |
     )
     if (fitsOnUnderlay(alignment)) charts.push(alignment)
   }
-  if (face) {
-    const parent = parts.find((part) => part.id === face.parentPartId) ?? parts.find((part) => part.type === 'layer-plate' || part.type === 'front-plate')
-    if (parent && isSmallerThan({ width: face.region.width, height: face.region.height }, parent)) {
+  if (face?.parentPartId) {
+    const parent = parts.find((part) => part.id === face.parentPartId)
+    if (
+      parent &&
+      parent.orientation === 'front' &&
+      isSmallerThan({ width: face.region.width, height: face.region.height }, parent)
+    ) {
       const alignment = overlayOffset(
         {
           id: face.id,
@@ -118,13 +122,14 @@ export function collectMeshFaceOverlay(
   front: { id: string; width: number; height: number; originX?: number; originY?: number },
 ): OverlayAlignment | null {
   if (!isSmallerThan({ width: face.region.width, height: face.region.height }, front)) return null
-  return overlayOffset(
+  const alignment = overlayOffset(
     { id: face.id, width: face.region.width, height: face.region.height, originX: face.region.x, originY: face.region.y },
     { id: front.id, width: front.width, height: front.height, originX: front.originX ?? 0, originY: front.originY ?? 0 },
   )
+  return fitsOnUnderlay(alignment) ? alignment : null
 }
 
-export function collectIronableOverlayAlignments(parts: IronablePart[], face?: FaceRefinePlate | null): OverlayAlignment[] {
+export function collectIronableOverlayAlignments(parts: IronablePart[]): OverlayAlignment[] {
   const charts: OverlayAlignment[] = []
   const ordered = [...parts].sort((a, b) => a.layerIndex - b.layerIndex || a.id.localeCompare(b.id))
   for (let i = 1; i < ordered.length; i++) {
@@ -136,17 +141,6 @@ export function collectIronableOverlayAlignments(parts: IronablePart[], face?: F
       { id: underlay.id, width: underlay.width, height: underlay.height, originX: underlay.originU, originY: underlay.originV },
     )
     if (fitsOnUnderlay(alignment)) charts.push(alignment)
-  }
-  if (face) {
-    const parent = parts.find((part) => part.id === face.parentPartId) ?? ordered[ordered.length - 1]
-    if (parent && isSmallerThan({ width: face.region.width, height: face.region.height }, parent)) {
-      charts.push(
-        overlayOffset(
-          { id: face.id, width: face.region.width, height: face.region.height, originX: face.region.x, originY: face.region.y },
-          { id: parent.id, width: parent.width, height: parent.height, originX: parent.originU, originY: parent.originV },
-        ),
-      )
-    }
   }
   return charts
 }

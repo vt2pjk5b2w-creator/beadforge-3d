@@ -3,7 +3,14 @@ import { renderFaceRefineBlueprint, renderPartBlueprint, renderPartsOverview } f
 import { renderIronablePartDiagram } from '../render/ironableDiagram.ts'
 import { assemblyGuideCaptions, orderAssemblyPieces, renderAssemblyStep, type GuidePiece } from '../render/assemblyGuide.ts'
 import { collectIronableOverlayAlignments, collectMeshFaceOverlay, renderOverlayChart } from '../render/overlayChart.ts'
-import { buildMeshFaceRefinePlate, faceOverlayGrid, projectMeshFrontGrid } from '../manufacturing/faceRefine.ts'
+import {
+  MESH_NO_FRONT_SLAB_ZH,
+  MINI_MIDI_DRY_FIT_ZH,
+  buildMeshFaceRefinePlate,
+  faceOverlayGrid,
+  projectMeshFrontGrid,
+  selectMeshFaceParent,
+} from '../manufacturing/faceRefine.ts'
 import {
   choosePlatesPerPage,
   compactPdfPageCount,
@@ -156,10 +163,18 @@ export function MeshStudio({ lang, palette }: { lang: 'zh' | 'en'; palette: Pale
   const layerPlatesPerPage = choosePlatesPerPage(layerCompactPlates)
   const layerCompactPages = useMemo(() => packCompactPages(layerCompactPlates, layerPlatesPerPage), [layerCompactPlates, layerPlatesPerPage])
   const meshFront = useMemo(() => (mappedUnified ? projectMeshFrontGrid(mappedUnified) : null), [mappedUnified])
-  const meshFace = useMemo(() => {
+  const meshFaceDraft = useMemo(() => {
     if (!faceRefineOn || !meshFront) return null
-    return buildMeshFaceRefinePlate(meshFront.grid, 'FRONT', 0, 0)
+    return buildMeshFaceRefinePlate(meshFront.grid, '', 0, 0)
   }, [faceRefineOn, meshFront])
+  const meshFaceParent = useMemo(() => {
+    if (!meshFaceDraft || !assembly || !mappedUnified) return null
+    return selectMeshFaceParent(assembly.parts, meshFaceDraft.region, mappedUnified.metadata.dimensions[1])
+  }, [meshFaceDraft, assembly, mappedUnified])
+  const meshFace = useMemo(() => {
+    if (!meshFaceDraft) return null
+    return { ...meshFaceDraft, parentPartId: meshFaceParent?.part.id ?? '' }
+  }, [meshFaceDraft, meshFaceParent])
   const meshFaceUrl = useMemo(
     () => (meshFace ? renderFaceRefineBlueprint(meshFace, activePalette, lang).toDataURL('image/png') : ''),
     [meshFace, activePalette, lang],
@@ -167,26 +182,23 @@ export function MeshStudio({ lang, palette }: { lang: 'zh' | 'en'; palette: Pale
   const meshOverlays = useMemo(() => {
     if (!assembly) return []
     const charts = collectIronableOverlayAlignments(assembly.parts)
-    if (meshFace && meshFront) {
-      const faceChart = collectMeshFaceOverlay(meshFace, {
-        id: 'FRONT',
-        width: meshFront.width,
-        height: meshFront.height,
-      })
+    if (meshFace && meshFaceParent) {
+      const faceChart = collectMeshFaceOverlay(meshFace, meshFaceParent.underlay)
       if (faceChart) charts.push(faceChart)
     }
     return charts
-  }, [assembly, meshFace, meshFront])
+  }, [assembly, meshFace, meshFaceParent])
   const meshOverlayUrl = useMemo(() => {
     if (!assembly || !meshOverlays.length) return ''
     const alignment = meshOverlays[Math.min(overlayIndex, meshOverlays.length - 1)]!
     const underlayPart = assembly.parts.find((part) => part.id === alignment.underlayId)
     const piece = assembly.parts.find((part) => part.id === alignment.pieceId)
-    const underlayGrid = underlayPart?.grid ?? (alignment.underlayId === 'FRONT' ? meshFront?.grid : null)
+    const underlayGrid =
+      meshFaceParent && alignment.underlayId === meshFaceParent.part.id ? meshFaceParent.underlay.grid : underlayPart?.grid
     const pieceGrid = piece?.grid ?? (meshFace ? faceOverlayGrid(meshFace) : null)
     if (!underlayGrid || !pieceGrid) return ''
     return renderOverlayChart(alignment, underlayGrid, pieceGrid, activePalette, lang).toDataURL('image/png')
-  }, [assembly, meshOverlays, overlayIndex, meshFace, meshFront, activePalette, lang])
+  }, [assembly, meshOverlays, overlayIndex, meshFace, meshFaceParent, activePalette, lang])
   const meshGuidePieces = useMemo<GuidePiece[]>(() => {
     if (!assembly) return []
     const byId = new Map(assembly.parts.map((part) => [part.id, part]))
@@ -208,7 +220,7 @@ export function MeshStudio({ lang, palette }: { lang: 'zh' | 'en'; palette: Pale
         dependsOn: index > 0 ? [orderedIds[index - 1]!] : [],
       }]
     })
-    if (meshFace) {
+    if (meshFace?.parentPartId && byId.has(meshFace.parentPartId)) {
       pieces.push({
         id: meshFace.id,
         name: '正面迷你豆脸部细化',
@@ -357,6 +369,11 @@ export function MeshStudio({ lang, palette }: { lang: 'zh' | 'en'; palette: Pale
               onChange={(event) => setFaceRefineOn(event.target.checked)}
             />
           </label>
+          {faceRefineOn && (
+            <p className="hint" data-testid="mesh-face-dry-fit">
+              {MINI_MIDI_DRY_FIT_ZH}
+            </p>
+          )}
           <label>
             {lang === 'zh' ? '填充模式' : 'Fill mode'}
             <select value={params.fillMode} onChange={(event) => setParams({ ...params, fillMode: event.target.value as FillMode })}>
@@ -628,6 +645,11 @@ export function MeshStudio({ lang, palette }: { lang: 'zh' | 'en'; palette: Pale
               ].join('\n')}
             </pre>
             {meshFaceUrl && <img className="sheet" data-testid="mesh-face-refine-sheet" src={meshFaceUrl} alt="mini-bead face refinement" />}
+            {faceRefineOn && meshFace && !meshFace.parentPartId && (
+              <p className="hint" data-testid="mesh-face-align-warning">
+                {MESH_NO_FRONT_SLAB_ZH}
+              </p>
+            )}
             {meshOverlayUrl && (
               <>
                 <div className="chips">
@@ -715,10 +737,14 @@ export function MeshStudio({ lang, palette }: { lang: 'zh' | 'en'; palette: Pale
                       lang,
                       title: lang === 'zh' ? 'BeadForge 紧凑施工图' : 'BeadForge compact build sheets',
                       filename: 'beadforge-compact-plates.pdf',
+                      extraPages: meshFace
+                        ? [{ title: lang === 'zh' ? '迷你豆脸部细化' : 'Mini-bead face refinement', canvas: renderFaceRefineBlueprint(meshFace, activePalette, lang) }]
+                        : undefined,
                       bomLines: [
                         `parts=${assembly.bom.partsCount}`,
                         `beads=${assembly.bom.totalBeads}`,
                         `rods=${assembly.bom.rodCount}`,
+                        ...(faceRefineOn ? [MINI_MIDI_DRY_FIT_ZH] : []),
                         ...Object.entries(assembly.bom.colors)
                           .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
                           .map(([code, count]) => `${code}=${count}`),
@@ -841,10 +867,14 @@ export function MeshStudio({ lang, palette }: { lang: 'zh' | 'en'; palette: Pale
                     lang,
                     title: lang === 'zh' ? 'BeadForge 逐层紧凑图纸' : 'BeadForge compact layer sheets',
                     filename: 'beadforge-3d-layers.pdf',
+                    extraPages: meshFace
+                      ? [{ title: lang === 'zh' ? '迷你豆脸部细化' : 'Mini-bead face refinement', canvas: renderFaceRefineBlueprint(meshFace, activePalette, lang) }]
+                      : undefined,
                     bomLines: [
                       `layers=${parts.length}`,
                       `pages=${layerCompactPages.length}`,
                       `platesPerPage=${layerPlatesPerPage}`,
+                      ...(faceRefineOn ? [MINI_MIDI_DRY_FIT_ZH] : []),
                     ],
                   })
                 }

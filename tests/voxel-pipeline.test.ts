@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import { sampleChibiFigurine } from '../src/inference/samples.ts'
 import { extractForegroundMask, ensureForegroundMargin, maskBounds } from '../src/image/mask.ts'
@@ -10,6 +9,7 @@ import { placePart } from '../src/manufacturing/assembly3d.ts'
 import { voxelKey, voxelsFromParts } from '../src/manufacturing/voxels.ts'
 import { completenessText } from '../src/export/files.ts'
 import type { Raster } from '../src/types/project.ts'
+import { decodeJpegFile } from './helpers/decodeJpeg.ts'
 
 function chibi() {
   const raster = sampleChibiFigurine()
@@ -20,16 +20,39 @@ function chibi() {
   })
 }
 
-function phoneRaster(): Raster {
-  const cached = fs.existsSync('/tmp/figurine.rgba') ? '/tmp/figurine.rgba' : '/tmp/figurine-voxel.rgba'
-  if (!fs.existsSync(cached)) {
-    execFileSync('ffmpeg', ['-y', '-i', 'fixtures/phone_screenshot_figurine.jpg', '-f', 'rawvideo', '-pix_fmt', 'rgba', cached], {
-      stdio: 'ignore',
-    })
-  }
-  const width = 1264
-  const height = 2728
-  return { width, height, data: new Uint8ClampedArray(fs.readFileSync(cached)) }
+const CROP_FIXTURE = 'fixtures/q_figurine_crop.jpg'
+const PHONE_FIXTURE = 'fixtures/phone_screenshot_figurine.jpg'
+
+function fixtureRaster(path: string): Raster {
+  return decodeJpegFile(path)
+}
+
+function runFixtureGates(raster: Raster) {
+  const extracted = extractTrimmedRaster(raster)
+  const previewMask = extractForegroundMask(extracted.raster)
+  const bounds = maskBounds(previewMask, extracted.raster.width, extracted.raster.height)
+  const crop = suggestSubjectCrop(extracted.raster.width, extracted.raster.height, bounds)
+  const cropped = cropRaster(extracted.raster, crop)
+  const padded = ensureForegroundMargin(
+    cropped,
+    cropMask(previewMask, extracted.raster.width, crop),
+    Math.max(8, Math.round(Math.min(cropped.width, cropped.height) * 0.04)),
+  )
+  return runPipeline({
+    raster: padded.raster,
+    mask: padded.mask,
+    params: { mode: 'A', layerCount: 4, gridWidth: 32, splitAccessories: true, stackAxis: 'depth' },
+  })
+}
+
+function expectFixtureGates(result: ReturnType<typeof runPipeline>) {
+  expect(result.report.validation.missingVoxels).toEqual([])
+  expect(result.report.validation.extraVoxels).toEqual([])
+  expect(result.report.validation.duplicateOwnership).toEqual([])
+  expect(result.report.validation.bomMismatch).toBe(0)
+  expect(result.report.validation.frontGridMismatch).toEqual([])
+  expect(result.report.validation.physicalVerification).toBe('PENDING')
+  expect(result.bom.modelBeads).toBe(result.report.validation.uniqueReassembledVoxels)
 }
 
 describe('voxel source of truth, decomposition, and front verification', () => {
@@ -86,29 +109,19 @@ describe('voxel source of truth, decomposition, and front verification', () => {
     expect(text).toContain('frontGridMismatch=0')
   })
 
-  it('passes voxel, BOM, and front-grid gates on the phone figurine fixture', () => {
-    const raster = phoneRaster()
-    const extracted = extractTrimmedRaster(raster)
-    const previewMask = extractForegroundMask(extracted.raster)
-    const bounds = maskBounds(previewMask, extracted.raster.width, extracted.raster.height)
-    const crop = suggestSubjectCrop(extracted.raster.width, extracted.raster.height, bounds)
-    const cropped = cropRaster(extracted.raster, crop)
-    const padded = ensureForegroundMargin(
-      cropped,
-      cropMask(previewMask, extracted.raster.width, crop),
-      Math.max(8, Math.round(Math.min(cropped.width, cropped.height) * 0.04)),
-    )
-    const result = runPipeline({
-      raster: padded.raster,
-      mask: padded.mask,
-      params: { mode: 'A', layerCount: 4, gridWidth: 32, splitAccessories: true, stackAxis: 'depth' },
-    })
-    expect(result.report.validation.missingVoxels).toEqual([])
-    expect(result.report.validation.extraVoxels).toEqual([])
-    expect(result.report.validation.duplicateOwnership).toEqual([])
-    expect(result.report.validation.bomMismatch).toBe(0)
-    expect(result.report.validation.frontGridMismatch).toEqual([])
-    expect(result.report.validation.physicalVerification).toBe('PENDING')
-    expect(result.bom.modelBeads).toBe(result.report.validation.uniqueReassembledVoxels)
+  it('passes voxel, BOM, and front-grid gates on the cropped figurine fixture without ffmpeg', () => {
+    const raster = fixtureRaster(CROP_FIXTURE)
+    expect(raster.width).toBeGreaterThan(0)
+    expect(raster.height).toBeGreaterThan(0)
+    expect(raster.data.length).toBe(raster.width * raster.height * 4)
+    expectFixtureGates(runFixtureGates(raster))
+  }, 120000)
+
+  it.skipIf(!fs.existsSync(PHONE_FIXTURE))('passes voxel, BOM, and front-grid gates on the optional phone screenshot fixture', () => {
+    const raster = fixtureRaster(PHONE_FIXTURE)
+    expect(raster.width).toBeGreaterThan(0)
+    expect(raster.height).toBeGreaterThan(0)
+    expect(raster.data.length).toBe(raster.width * raster.height * 4)
+    expectFixtureGates(runFixtureGates(raster))
   }, 120000)
 })

@@ -4,7 +4,13 @@ import { defaultCrop } from '../image/crop.ts'
 import { estimateBackRgb, voxelizeImage } from '../inference/voxelize.ts'
 import { preparePalette, quantizeGrid } from '../color/quantize.ts'
 import { STUDIO_PALETTE } from '../palettes/studio.ts'
-import { buildFaceRefinePlate } from './faceRefine.ts'
+import {
+  MINI_MIDI_DRY_FIT_ZH,
+  PHOTO_FACE_PARENT_MISSING_ZH,
+  PHOTO_HEIGHT_FACE_ALIGN_ZH,
+  buildFaceRefinePlate,
+  selectPhotoFaceParent,
+} from './faceRefine.ts'
 import { generateModeA } from './modeA.ts'
 import { generateModeB } from './modeB.ts'
 import { decomposeModeADepth } from './decompose.ts'
@@ -176,23 +182,27 @@ export function runPipeline(input: {
     height: voxelized.voxels.height,
   })
   const report = verifyCompleteness(parts, bom, null, quality, assembledBuild.assembled, validation)
-  const frontPart =
-    parts.find((part) => part.type === 'front-plate') ??
-    [...parts].reverse().find((part) => part.type === 'layer-plate') ??
-    parts[0]
-  const faceRefine =
-    params.faceRefine && frontPart
-      ? buildFaceRefinePlate({
-          raster: cropped,
-          mask: voxelized.mask,
-          frontCodes: frontQ.codes,
-          width: voxelized.voxels.width,
-          height: voxelized.voxels.height,
-          palette,
-          parentPartId: frontPart.id,
-          parentPitchMm: params.beadSize === 'midi' ? 5 : 2.6,
-        })
-      : null
+  let faceRefine = params.faceRefine
+    ? buildFaceRefinePlate({
+        raster: cropped,
+        mask: voxelized.mask,
+        frontCodes: frontQ.codes,
+        width: voxelized.voxels.width,
+        height: voxelized.voxels.height,
+        palette,
+        parentPartId: '',
+        parentPitchMm: params.beadSize === 'midi' ? 5 : 2.6,
+      })
+    : null
+  if (params.faceRefine) warnings.push(MINI_MIDI_DRY_FIT_ZH)
+  if (faceRefine) {
+    const parent = selectPhotoFaceParent(parts, faceRefine.region)
+    if (parent) {
+      faceRefine = { ...faceRefine, parentPartId: parent.id }
+    } else {
+      warnings.push(params.stackAxis === 'height' ? PHOTO_HEIGHT_FACE_ALIGN_ZH : PHOTO_FACE_PARENT_MISSING_ZH)
+    }
+  }
 
   return {
     params,

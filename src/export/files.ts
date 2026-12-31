@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf'
 import JSZip from 'jszip'
-import { faceOverlayGrid } from '../manufacturing/faceRefine.ts'
+import { MINI_MIDI_DRY_FIT_ZH, faceOverlayGrid } from '../manufacturing/faceRefine.ts'
 import { renderFaceRefineBlueprint, renderPartBlueprint, renderPartsOverview } from '../render/blueprint.ts'
 import { assemblySteps, renderExplodedAssembly } from '../render/assembly.ts'
 import { assemblyGuideCaptions, partsToGuidePieces, renderAssemblyStep } from '../render/assemblyGuide.ts'
@@ -155,6 +155,7 @@ export async function exportPdfPacket(result: PipelineResult, lang: 'zh' | 'en',
     for (const plate of page) ids.push(plate.id)
   })
   const stepLines = [
+    ...(result.faceRefine ? [MINI_MIDI_DRY_FIT_ZH] : []),
     ...assemblyGuideCaptions(partsToGuidePieces(result.parts, result.faceRefine), lang),
     ...assemblySteps(result.parts, lang),
   ]

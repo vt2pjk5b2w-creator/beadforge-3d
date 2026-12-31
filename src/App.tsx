@@ -15,7 +15,12 @@ import { MeshStudio } from './ui/MeshStudio.tsx'
 import { AssemblyViewport } from './ui/AssemblyViewport.tsx'
 import { runMultiViewPhoto, type MultiViewPhotoResult } from './inference/multiViewPipeline.ts'
 import type { ColorCapMode } from './palettes/colorCap.ts'
-import { faceOverlayGrid } from './manufacturing/faceRefine.ts'
+import {
+  MINI_MIDI_DRY_FIT_ZH,
+  PHOTO_FACE_PARENT_MISSING_ZH,
+  PHOTO_HEIGHT_FACE_ALIGN_ZH,
+  faceOverlayGrid,
+} from './manufacturing/faceRefine.ts'
 import { renderFaceRefineBlueprint, renderPartBlueprint, renderPartsOverview } from './render/blueprint.ts'
 import { assemblyGuideCaptions, partsToGuidePieces, renderAssemblyStep } from './render/assemblyGuide.ts'
 import { collectOverlayAlignments, renderOverlayChart } from './render/overlayChart.ts'
@@ -602,6 +607,11 @@ export default function App() {
                 onChange={(e) => setParams({ ...params, faceRefine: e.target.checked })}
               />
             </label>
+            {params.faceRefine && (
+              <p className="hint" data-testid="face-dry-fit">
+                {MINI_MIDI_DRY_FIT_ZH}
+              </p>
+            )}
             <label>
               {t.colors} {params.maxColors}
               <input type="range" min={2} max={24} value={params.maxColors} onChange={(e) => setParams({ ...params, maxColors: Number(e.target.value) })} />
@@ -797,6 +807,11 @@ export default function App() {
                   )}
                 </div>
                 <img className="sheet" data-testid="blueprint" src={blueprintUrl} alt="part blueprint" />
+                {result.faceRefine && !result.faceRefine.parentPartId && (
+                  <p className="hint" data-testid="face-align-warning">
+                    {result.params.stackAxis === 'height' ? PHOTO_HEIGHT_FACE_ALIGN_ZH : PHOTO_FACE_PARENT_MISSING_ZH}
+                  </p>
+                )}
                 {overlayUrl && (
                   <>
                     <div className="chips">
